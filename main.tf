@@ -64,3 +64,27 @@ resource "kubernetes_service_v1" "web-dep" {
     }
   }
 }
+
+resource "kubernetes_ingress_v1" "web-ingress" {
+  metadata {
+    name = "web-ingress"
+  }
+  spec {
+    rule {
+      http {
+        path {
+          backend {
+            service {
+              name = kubernetes_service_v1.web-dep.metadata[0].name
+              port {
+                number = kubernetes_service_v1.web-dep.spec[0].port[0].port
+              }
+            }
+          }
+          path      = "/"
+          path_type = "Prefix"
+        }
+      }
+    }
+  }
+}
