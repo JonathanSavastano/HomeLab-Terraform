@@ -50,7 +50,7 @@ footer{margin-top:72px;color:var(--ink2);font-size:.92rem}
 <body>
 <div class="wrap">
 <nav class="rail" aria-label="Sections"><b>HomeLab</b><ul>
-<li><a href="#architecture">Architecture</a></li><li><a href="#toolchain">Toolchain</a></li><li><a href="#by-hand">Build by hand</a></li><li><a href="#terraform">Build with Terraform</a></li><li><a href="#breaks">When it breaks</a></li></ul></nav>
+<li><a href="#architecture">Architecture</a></li><li><a href="#toolchain">Toolchain</a></li><li><a href="#by-hand">Build by hand</a></li><li><a href="#terraform">Build with Terraform</a></li><li><a href="#host">Host this page</a></li><li><a href="#breaks">When it breaks</a></li></ul></nav>
 <main>
 <h1>A k3s cluster in Docker, built by hand and then with Terraform</h1>
 <p class="lede">Notes on how this cluster was stood up: the tools, the commands, and what each piece does. This page is served by the cluster it describes.</p>
@@ -251,6 +251,73 @@ terraform destroy</pre></div>
 </ol>
 </section>
 
+<section id="host">
+<h2>Host this page on the cluster</h2>
+<p>Put the HTML file in a ConfigMap, mount it into the nginx pods, and let the existing Service and Ingress serve it. This suits a single page or a few small files (a ConfigMap holds about 1 MiB). For larger sites, bake the files into an image instead (see the end of this section).</p>
+<ol class="steps">
+<li><h3>Add the file to the project</h3>
+<div class="code"><pre>cd ~/homelab
+mkdir -p site
+cp /path/to/index.html site/index.html
+ls site</pre></div>
+<p>Keep the file named <code>index.html</code>. nginx serves that name by default for <code>/</code>.</p></li>
+<li><h3>Add a ConfigMap to main.tf</h3>
+<div class="code"><pre>resource "kubernetes_config_map_v1" "site" {
+  metadata {
+    name = "site-html"
+  }
+  data = {
+    "index.html" = file("${path.module}/site/index.html")
+  }
+}</pre></div>
+<p>Terraform reads the file at plan time, so edits to it show up as a change in the next plan. Add one <code>data</code> entry per extra file.</p></li>
+<li><h3>Mount it in the Deployment</h3>
+<p>Replace the pod <code>spec</code> block inside <code>kubernetes_deployment_v1.web-dep</code> with this:</p>
+<div class="code"><pre>      spec {
+        container {
+          name  = "nginx"
+          image = "nginx:1.21.6"
+          port {
+            container_port = 80
+          }
+          volume_mount {
+            name       = "site"
+            mount_path = "/usr/share/nginx/html"
+            read_only  = true
+          }
+        }
+        volume {
+          name = "site"
+          config_map {
+            name = kubernetes_config_map_v1.site.metadata[0].name
+          }
+        }
+      }</pre></div>
+<p>The mount replaces nginx's default welcome page with the files in the ConfigMap. The Service and Ingress stay unchanged.</p></li>
+<li><h3>Plan and apply</h3>
+<div class="code"><pre>terraform fmt
+terraform validate
+terraform plan
+terraform apply</pre></div>
+<p>The plan should show one ConfigMap to add and the Deployment updated in place. The pods restart with the new volume.</p></li>
+<li><h3>Verify</h3>
+<div class="code"><pre>kubectl get configmap site-html
+kubectl get pods
+kubectl exec deploy/web-dep -- ls /usr/share/nginx/html
+curl -i http://localhost:8080</pre></div>
+<p>You should see <code>index.html</code> in the pod listing and a <code>200 OK</code> with your page. You can also open <code>http://localhost:8080</code> in a browser.</p></li>
+<li><h3>Update the page later</h3>
+<div class="code"><pre>terraform apply
+kubectl rollout restart deployment/web-dep</pre></div>
+<p>Edit <code>site/index.html</code> and apply. Kubernetes refreshes mounted ConfigMap files in running pods after about a minute, so the restart is only needed if the old page keeps showing. Commit the change with <code>git add site main.tf &amp;&amp; git commit</code>.</p></li>
+</ol>
+<h3>Alternative: bake it into an image</h3>
+<p>Use this for larger sites. Create a <code>Dockerfile</code> with <code>FROM nginx:1.27</code> and <code>COPY site/ /usr/share/nginx/html/</code>. Then build and load it into the cluster, and point Terraform at the new tag with <code>image_pull_policy = "IfNotPresent"</code>. Remove the volume and volume mount.</p>
+<div class="code"><pre>docker build -t mysite:v1 .
+k3d image import mysite:v1 -c HomeLabCluster</pre></div>
+<p>Use a new tag for every change (<code>v2</code>, <code>v3</code>), because Kubernetes will not re-pull a tag it already has.</p>
+</section>
+
 <section id="breaks">
 <h2>When it breaks</h2>
 <div class="tw" tabindex="0" role="region" aria-label="Troubleshooting table"><table>
@@ -260,6 +327,8 @@ terraform destroy</pre></div>
 <tr><td>Plain-text 404 from curl</td><td>No Ingress rule matches</td><td><code>kubectl get ingress</code>, check path and pathType</td></tr>
 <tr><td>502 or 503 from curl</td><td>No healthy pods behind the Service</td><td><code>kubectl get endpoints web-dep</code></td></tr>
 <tr><td>Endpoints list is empty</td><td>Selector does not match pod labels</td><td>Compare <code>--show-labels</code> with the Service selector</td></tr>
+<tr><td>403 or empty page after mounting</td><td>No <code>index.html</code> key in the ConfigMap</td><td><code>kubectl exec deploy/web-dep -- ls /usr/share/nginx/html</code></td></tr>
+<tr><td>Page does not change after apply</td><td>Pods have not refreshed the mounted file yet</td><td><code>kubectl rollout restart deployment/web-dep</code></td></tr>
 <tr><td>Cluster already exists</td><td>create was run twice</td><td><code>k3d cluster start HomeLabCluster</code></td></tr>
 <tr><td>Undeclared resource reference</td><td>Address is not type.label</td><td><code>terraform state list</code></td></tr>
 <tr><td>Block type not expected here</td><td>Block is under the wrong parent</td><td>Compare nesting with the dry-run YAML</td></tr>
