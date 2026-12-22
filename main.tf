@@ -41,6 +41,17 @@ resource "kubernetes_deployment_v1" "web-dep" {
           port {
             container_port = 80
           }
+          volume_mount {
+            name       = "site"
+            mount_path = "/usr/share/nginx/html"
+            read_only  = true
+          }
+        }
+        volume {
+          name = "site"
+          config_map {
+            name = kubernetes_config_map_v1.site.metadata[0].name
+          }
         }
       }
     }
@@ -86,5 +97,14 @@ resource "kubernetes_ingress_v1" "web-ingress" {
         }
       }
     }
+  }
+}
+
+resource "kubernetes_config_map_v1" "site" {
+  metadata {
+    name = "site-html"
+  }
+  data = {
+    "index.html" = file("${path.module}/site/index.html")
   }
 }

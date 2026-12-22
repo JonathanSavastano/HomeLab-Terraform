@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>HomeLab: k3s in Docker</title>
+<style>
+:root{--paper:#F5F6F2;--paper2:#ECEEE8;--ink:#17212B;--ink2:#4A5560;--ink3:#7A858F;--rule:#D5D9D1;--rule2:#A9B0A6;--req:#1F4FD8;--reqbg:#E4EBFB;--ctl:#A95A05;--ctlbg:#F8E8D2;--code:#E9ECE5;--serif:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;--sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--mono:ui-monospace,"Cascadia Code","SF Mono",Consolas,Menlo,monospace}
+@media(prefers-color-scheme:dark){:root{--paper:#0E1318;--paper2:#161D24;--ink:#E4E8E2;--ink2:#A8B1B9;--ink3:#77828C;--rule:#242E37;--rule2:#3D4A55;--req:#8BAEFF;--reqbg:#17264B;--ctl:#F2A650;--ctlbg:#3A2813;--code:#151C23}}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+body{margin:0;background:var(--paper);color:var(--ink);font:17px/1.65 var(--sans)}
+a{color:var(--req)}
+:focus-visible{outline:2px solid var(--req);outline-offset:2px}
+.wrap{max-width:1120px;margin:0 auto;padding:0 24px;display:grid;grid-template-columns:180px minmax(0,1fr);gap:56px}
+.rail{position:sticky;top:0;align-self:start;padding-top:44px;font-size:.92rem}
+.rail b{font:600 1.1rem var(--serif);display:block;margin-bottom:12px}
+.rail ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.rail a{color:var(--ink2);text-decoration:none}.rail a:hover{color:var(--req)}
+main{padding:44px 0 96px;max-width:860px}
+@media(max-width:900px){.wrap{display:block}.rail{position:static;padding-top:24px}.rail ul{display:flex;flex-wrap:wrap;gap:6px 18px}}
+h1{font:600 clamp(2rem,4vw,2.7rem)/1.15 var(--serif);letter-spacing:-.01em;max-width:24ch;margin:0 0 16px}
+h2{font:600 1.6rem/1.25 var(--serif);margin:0 0 14px}
+h3{font:600 1.05rem/1.4 var(--sans);margin:0 0 6px}
+section{margin-top:72px}
+p{max-width:68ch;margin:0 0 14px}
+.lede{font-size:1.15rem;color:var(--ink2);max-width:60ch}
+code{font:.88em var(--mono);background:var(--code);padding:1px 5px;border-radius:3px}
+figure{margin:28px 0 0;padding:16px;background:var(--paper2);border:1px solid var(--rule);border-radius:8px;overflow-x:auto}
+svg{display:block;width:100%;min-width:760px;height:auto}
+.t{fill:var(--ink);font:600 14px var(--sans)}.s{fill:var(--ink2);font:12px var(--sans)}
+.ext{fill:var(--paper);stroke:var(--ink3)}.req{fill:var(--reqbg);stroke:var(--req)}.ctl{fill:var(--ctlbg);stroke:var(--ctl)}
+.cont{fill:none;stroke:var(--rule2);stroke-dasharray:5 4}
+.lr,.lc{fill:none;stroke-width:1.5}.lr{stroke:var(--req)}.lc{stroke:var(--ctl);stroke-dasharray:5 4}
+ol.steps{list-style:none;margin:0;padding:0;counter-reset:s}
+.steps>li{counter-increment:s;position:relative;padding-left:48px;margin:34px 0}
+.steps>li::before{content:counter(s);position:absolute;left:0;top:-3px;font:600 1.7rem/1 var(--serif);color:var(--ink3)}
+.code{position:relative;margin:12px 0;background:var(--code);border:1px solid var(--rule);border-radius:6px}
+pre{margin:0;padding:14px 76px 14px 16px;overflow-x:auto;font:.88rem/1.6 var(--mono)}
+.copy{position:absolute;top:8px;right:8px;font:.78rem var(--sans);padding:3px 9px;border:1px solid var(--rule2);background:var(--paper);color:var(--ink2);border-radius:4px;cursor:pointer}
+.tw{overflow-x:auto;margin:16px 0;border-top:1px solid var(--rule2)}
+table{border-collapse:collapse;width:100%;min-width:560px;font-size:.94rem}
+th,td{text-align:left;padding:10px 14px 10px 0;border-bottom:1px solid var(--rule);vertical-align:top}
+th{color:var(--ink2);font-weight:600}
+footer{margin-top:72px;color:var(--ink2);font-size:.92rem}
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav class="rail" aria-label="Sections"><b>HomeLab</b><ul>
+<li><a href="#architecture">Architecture</a></li><li><a href="#toolchain">Toolchain</a></li><li><a href="#by-hand">Build by hand</a></li><li><a href="#terraform">Build with Terraform</a></li><li><a href="#breaks">When it breaks</a></li></ul></nav>
+<main>
+<h1>A k3s cluster in Docker, built by hand and then with Terraform</h1>
+<p class="lede">Notes on how this cluster was stood up: the tools, the commands, and what each piece does. This page is served by the cluster it describes.</p>
+
+<section id="architecture" style="margin-top:32px">
+<h2>How the pieces connect</h2>
+<figure>
+<svg viewBox="0 0 980 446" role="img" aria-labelledby="dt dd">
+<title id="dt">Cluster architecture</title>
+<desc id="dd">A browser request passes through the k3d load balancer, Traefik, an Ingress, and a Service to two nginx pods. Terraform and kubectl reach the Kubernetes API through the same load balancer, and a Deployment keeps the pods running.</desc>
+<defs>
+<marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M1 1L9 5L1 9" fill="none" stroke="var(--req)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></marker>
+<marker id="ac" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M1 1L9 5L1 9" fill="none" stroke="var(--ctl)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></marker>
+</defs>
+<rect class="cont" x="176" y="56" width="794" height="348" rx="12"/>
+<text class="t" x="196" y="80" dominant-baseline="central">Docker Desktop (WSL2)</text>
+<rect class="cont" x="362" y="104" width="592" height="276" rx="12"/>
+<text class="t" x="382" y="126" dominant-baseline="central">k3d-server-0 (k3s node)</text>
+<g text-anchor="middle" dominant-baseline="central">
+<rect class="ext" x="10" y="146" width="140" height="56" rx="8"/><text class="t" x="80" y="164">Browser</text><text class="s" x="80" y="183">localhost:8080</text>
+<rect class="ext" x="10" y="296" width="140" height="56" rx="8"/><text class="t" x="80" y="314">Terraform</text><text class="s" x="80" y="333">kubectl, API :6443</text>
+<rect class="ext" x="196" y="104" width="130" height="276" rx="8"/><text class="t" x="261" y="220">k3d-serverlb</text><text class="s" x="261" y="240">nginx proxy</text><text class="s" x="261" y="270">8080 to port 80</text><text class="s" x="261" y="290">6443 to API</text>
+<rect class="req" x="382" y="146" width="116" height="56" rx="8"/><text class="t" x="440" y="164">Traefik</text><text class="s" x="440" y="183">port 80</text>
+<rect class="req" x="526" y="146" width="116" height="56" rx="8"/><text class="t" x="584" y="164">Ingress</text><text class="s" x="584" y="183">web-ingress</text>
+<rect class="req" x="670" y="146" width="116" height="56" rx="8"/><text class="t" x="728" y="164">Service</text><text class="s" x="728" y="183">web-dep :80</text>
+<rect class="req" x="814" y="146" width="116" height="56" rx="8"/><text class="t" x="872" y="164">Pods</text><text class="s" x="872" y="183">2 × nginx :80</text>
+<rect class="ctl" x="382" y="296" width="116" height="56" rx="8"/><text class="t" x="440" y="314">API server</text><text class="s" x="440" y="333">desired state</text>
+<rect class="ctl" x="814" y="296" width="116" height="56" rx="8"/><text class="t" x="872" y="314">Deployment</text><text class="s" x="872" y="333">keeps 2 pods</text>
+</g>
+<g class="lr" marker-end="url(#ar)"><line class="lr" x1="150" y1="174" x2="194" y2="174" marker-end="url(#ar)"/><line class="lr" x1="326" y1="174" x2="380" y2="174" marker-end="url(#ar)"/><line class="lr" x1="498" y1="174" x2="524" y2="174" marker-end="url(#ar)"/><line class="lr" x1="642" y1="174" x2="668" y2="174" marker-end="url(#ar)"/><line class="lr" x1="786" y1="174" x2="812" y2="174" marker-end="url(#ar)"/></g>
+<line class="lc" x1="150" y1="324" x2="194" y2="324" marker-end="url(#ac)"/><line class="lc" x1="326" y1="324" x2="380" y2="324" marker-end="url(#ac)"/><line class="lc" x1="498" y1="324" x2="812" y2="324" marker-end="url(#ac)"/><line class="lc" x1="872" y1="296" x2="872" y2="206" marker-end="url(#ac)"/>
+<line class="lr" x1="10" y1="428" x2="50" y2="428"/><text class="s" x="58" y="428" dominant-baseline="central">Request path</text>
+<line class="lc" x1="190" y1="428" x2="230" y2="428"/><text class="s" x="238" y="428" dominant-baseline="central">Control plane</text>
+</svg>
+</figure>
+<p style="margin-top:18px">Two paths share one front door. A browser request (solid blue) goes through the k3d load balancer to Traefik, matches the Ingress rule, reaches the Service, and lands on one of the pods. Terraform and kubectl (dashed amber) reach the Kubernetes API through the same load balancer. The API server stores the desired state, and the Deployment keeps two pods running to match it.</p>
+<p>Everything in the dashed outer box runs as containers in Docker Desktop: the load balancer, the k3s node, and a small k3d helper.</p>
+</section>
+
+<section id="toolchain">
+<h2>Toolchain</h2>
+<div class="tw" tabindex="0" role="region" aria-label="Toolchain table"><table>
+<tr><th>Tool</th><th>Version used</th><th>Role</th></tr>
+<tr><td>Docker Desktop</td><td>WSL2 backend</td><td>Runs containers on Windows Home</td></tr>
+<tr><td>k3d</td><td>5.9.0</td><td>Runs k3s nodes as Docker containers</td></tr>
+<tr><td>k3s</td><td>1.35.5</td><td>Lightweight Kubernetes with Traefik built in</td></tr>
+<tr><td>kubectl</td><td>1.36.1</td><td>Talks to the Kubernetes API</td></tr>
+<tr><td>Terraform</td><td>1.17.3</td><td>Declares the Deployment, Service, and Ingress</td></tr>
+<tr><td>Kubernetes provider</td><td>~&gt; 3.6.0</td><td>Lets Terraform manage Kubernetes objects</td></tr>
+<tr><td>Git and GitHub</td><td>SSH key auth</td><td>Versions the Terraform project</td></tr>
+</table></div>
+</section>
+
+<section id="by-hand">
+<h2>Build it by hand</h2>
+<p>Build each object with kubectl first, so you know what Terraform will do for you. Step 2 happens once. Steps 3 to 7 are a loop you can repeat.</p>
+<ol class="steps">
+<li><h3>Check the foundation</h3>
+<div class="code"><pre>docker version
+docker run hello-world
+which kubectl k3d terraform</pre></div>
+<p><code>docker version</code> must print both Client and Server sections. <code>which</code> should show Linux paths like <code>/usr/local/bin</code>, not <code>/mnt/c</code>.</p></li>
+<li><h3>Create the cluster</h3>
+<div class="code"><pre>k3d cluster create HomeLabCluster -s 1 -a 0 -p "8080:80@loadbalancer"
+k3d cluster list
+kubectl get nodes
+docker ps</pre></div>
+<p>One server, no agents, and host port 8080 mapped to port 80 on the load balancer. k3d also writes your kubeconfig and switches the current context. <code>docker ps</code> shows three containers.</p></li>
+<li><h3>Create the Deployment</h3>
+<div class="code"><pre>kubectl create deployment web-dep --image=nginx --replicas=2
+kubectl get deployments
+kubectl get pods --show-labels</pre></div>
+<p>A Deployment manages a ReplicaSet, which manages the pods. The label <code>app=web-dep</code> ties everything together.</p></li>
+<li><h3>Expose it with a Service</h3>
+<div class="code"><pre>kubectl expose deployment web-dep --port=80
+kubectl get svc
+kubectl get endpoints web-dep</pre></div>
+<p>The Service gives the pods one stable address. Its selector matches the pod label, and the endpoints list the live pod IPs.</p></li>
+<li><h3>Route traffic with an Ingress</h3>
+<div class="code"><pre>kubectl create ingress web-ingress --rule="/*=web-dep:80"
+kubectl get ingress</pre></div>
+<p>The trailing <code>*</code> makes the path a prefix match. Traefik is the default ingress class in k3s.</p></li>
+<li><h3>Test it</h3>
+<div class="code"><pre>curl -i http://localhost:8080</pre></div>
+<p>Expect <code>200 OK</code> and the nginx welcome page. A plain-text 404 means Traefik has no matching rule. A 502 or 503 means the rule matches but no healthy pod is behind the Service.</p></li>
+<li><h3>Tear down the workload</h3>
+<div class="code"><pre>kubectl delete ingress web-ingress
+kubectl delete svc web-dep
+kubectl delete deployment web-dep</pre></div>
+<p>The cluster stays up. Preview any create command first with <code>--dry-run=client -o yaml</code>.</p></li>
+</ol>
+</section>
+
+<section id="terraform">
+<h2>Build it with Terraform</h2>
+<p>The same three objects as code. The cluster stays a k3d command, and Terraform manages what runs on it.</p>
+<ol class="steps">
+<li><h3>Set up the project</h3>
+<div class="code"><pre>mkdir -p ~/homelab &amp;&amp; cd ~/homelab
+git init
+printf '.terraform/\n*.tfstate\n*.tfstate.*\n' &gt; .gitignore</pre></div>
+<p>Keep the project in your Linux home, not under <code>/mnt</code>. State files can hold sensitive values, so never commit them.</p></li>
+<li><h3>Write main.tf</h3>
+<div class="code"><pre>terraform {
+  required_providers {
+    kubernetes = {
+      source  = "hashicorp/kubernetes"
+      version = "~&gt; 3.6.0"
+    }
+  }
+}
+
+provider "kubernetes" {
+  config_path    = "~/.kube/config"
+  config_context = "k3d-HomeLabCluster"
+}
+
+resource "kubernetes_deployment_v1" "web-dep" {
+  metadata {
+    name   = "web-dep"
+    labels = { app = "web-dep" }
+  }
+  spec {
+    replicas = 2
+    selector {
+      match_labels = { app = "web-dep" }
+    }
+    template {
+      metadata {
+        labels = { app = "web-dep" }
+      }
+      spec {
+        container {
+          name  = "nginx"
+          image = "nginx:1.21.6"
+          port {
+            container_port = 80
+          }
+        }
+      }
+    }
+  }
+}
+
+resource "kubernetes_service_v1" "web-dep" {
+  metadata {
+    name   = "web-dep"
+    labels = { app = "web-dep" }
+  }
+  spec {
+    selector = {
+      app = kubernetes_deployment_v1.web-dep.spec[0].template[0].metadata[0].labels.app
+    }
+    port {
+      port        = 80
+      target_port = 80
+    }
+  }
+}
+
+resource "kubernetes_ingress_v1" "web-ingress" {
+  metadata {
+    name = "web-ingress"
+  }
+  spec {
+    rule {
+      http {
+        path {
+          path      = "/"
+          path_type = "Prefix"
+          backend {
+            service {
+              name = kubernetes_service_v1.web-dep.metadata[0].name
+              port {
+                number = kubernetes_service_v1.web-dep.spec[0].port[0].port
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}</pre></div>
+<p>Nested YAML keys become blocks, list items become repeated blocks, and camelCase becomes snake_case. Blocks are lists, so references need <code>[0]</code>. References also give Terraform its dependency order.</p></li>
+<li><h3>Run the loop</h3>
+<div class="code"><pre>terraform init
+terraform fmt
+terraform validate
+terraform plan
+terraform apply</pre></div>
+<p><code>init</code> writes a lock file you commit and a <code>.terraform/</code> folder you do not. Read every plan before you apply it.</p></li>
+<li><h3>Verify and rebuild</h3>
+<div class="code"><pre>kubectl get deploy,svc,ingress
+terraform state list
+curl -i http://localhost:8080
+terraform destroy</pre></div>
+<p><code>destroy</code> removes the Ingress, then the Service, then the Deployment. <code>apply</code> brings the site back.</p></li>
+</ol>
+</section>
+
+<section id="breaks">
+<h2>When it breaks</h2>
+<div class="tw" tabindex="0" role="region" aria-label="Troubleshooting table"><table>
+<tr><th>Symptom</th><th>Likely cause</th><th>Check or fix</th></tr>
+<tr><td><code>docker version</code> cannot reach the API</td><td>Docker Desktop is not running</td><td>Start it and wait for the engine</td></tr>
+<tr><td>docker not found in this WSL 2 distro</td><td>WSL integration is off</td><td>Docker Desktop, Settings, Resources, WSL integration</td></tr>
+<tr><td>Plain-text 404 from curl</td><td>No Ingress rule matches</td><td><code>kubectl get ingress</code>, check path and pathType</td></tr>
+<tr><td>502 or 503 from curl</td><td>No healthy pods behind the Service</td><td><code>kubectl get endpoints web-dep</code></td></tr>
+<tr><td>Endpoints list is empty</td><td>Selector does not match pod labels</td><td>Compare <code>--show-labels</code> with the Service selector</td></tr>
+<tr><td>Cluster already exists</td><td>create was run twice</td><td><code>k3d cluster start HomeLabCluster</code></td></tr>
+<tr><td>Undeclared resource reference</td><td>Address is not type.label</td><td><code>terraform state list</code></td></tr>
+<tr><td>Block type not expected here</td><td>Block is under the wrong parent</td><td>Compare nesting with the dry-run YAML</td></tr>
+</table></div>
+</section>
+
+<footer>Served by an nginx pod in the cluster it describes.</footer>
+</main>
+</div>
+<script>
+document.querySelectorAll('.code').forEach(function(b){var n=document.createElement('button');n.className='copy';n.type='button';n.textContent='Copy';b.appendChild(n);n.onclick=function(){var t=b.querySelector('pre').innerText;var d=function(){n.textContent='Copied';setTimeout(function(){n.textContent='Copy'},1600)};if(navigator.clipboard){navigator.clipboard.writeText(t).then(d)}else{var a=document.createElement('textarea');a.value=t;document.body.appendChild(a);a.select();document.execCommand('copy');a.remove();d()}}});
+</script>
+</body>
+</html>
