@@ -81,7 +81,12 @@ resource "kubernetes_ingress_v1" "web-ingress" {
     name = "web-ingress"
   }
   spec {
+    tls {
+      hosts       = ["web-dep.192.168.0.12.nip.io"]
+      secret_name = "wildcard-lab-tls"
+    }
     rule {
+      host = "web-dep.192.168.0.12.nip.io"
       http {
         path {
           backend {
